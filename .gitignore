@@ -9,6 +9,7 @@
 config.toml
 !/examples/galleon/config.toml
 !/examples/galleon-cel/config.toml
+!/examples/shiny-emoding/config.toml
 *.log
 .DS_Store
 Thumbs.db
