@@ -1,16 +1,16 @@
 //! Windows fallback for drivers without a transparent swap chain.
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 use cat_core::{tr, tr_format};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::{
-    Foundation::{HWND, POINT},
+    Foundation::{HWND, POINT, RECT, SIZE},
     Graphics::Gdi::{
         AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
         CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC,
         SelectObject,
     },
-    UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
+    UI::WindowsAndMessaging::{GetWindowRect, ULW_ALPHA, UpdateLayeredWindow},
 };
 use winit::window::Window;
 
@@ -124,14 +124,30 @@ impl LayeredWindow {
             SourceConstantAlpha: 255,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
-        // Keep the HWND's live position and size. Never drive a second
-        // resize from a paint while a DPI change is being delivered.
+        // Pass the destination geometry explicitly. On Windows 11,
+        // UpdateLayeredWindow with both pptDst and psize null can report success
+        // while nothing is composited on screen. Use the bitmap size rather than
+        // GetWindowRect's size: right after creation the HWND can still be 0×0
+        // (which makes UpdateLayeredWindow fail with ERROR_INVALID_PARAMETER).
+        let mut rect = RECT::default();
+        let dst = if unsafe { GetWindowRect(self.hwnd, &mut rect) } != 0 {
+            POINT {
+                x: rect.left,
+                y: rect.top,
+            }
+        } else {
+            POINT::default()
+        };
+        let size = SIZE {
+            cx: self.size.0 as i32,
+            cy: self.size.1 as i32,
+        };
         let ok = unsafe {
             UpdateLayeredWindow(
                 self.hwnd,
                 null_mut(),
-                null(),
-                null(),
+                &dst,
+                &size,
                 self.dc,
                 &POINT::default(),
                 0,

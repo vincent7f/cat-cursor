@@ -15,6 +15,8 @@ use winit::{
 };
 
 use crate::config::{AppConfig, activate_skin};
+#[cfg(target_os = "windows")]
+use crate::config::RendererMode;
 use crate::tray::{TrayCommand, TrayController};
 
 #[cfg(target_os = "windows")]
@@ -97,6 +99,24 @@ impl WinMacApp {
         attrs: WindowAttributes,
     ) -> Result<(Arc<Window>, DesktopRenderer), String> {
         let create_window = || create_overlay_window(event_loop, attrs.clone());
+        #[cfg(target_os = "windows")]
+        if self.config.display.renderer == RendererMode::Software {
+            // Skip wgpu/Vulkan/D3D entirely: no adapter probe, no GPU warnings.
+            let window = create_window()?;
+            info!(
+                "{}",
+                tr!(
+                    "使用无 GPU 分层位图渲染",
+                    "GPU なしレイヤードビットマップで描画します",
+                    "Using GPU-free layered bitmap rendering"
+                )
+            );
+            // UpdateLayeredWindow requires WS_EX_LAYERED before the first
+            // present, while winit applies it only after set_visible(true).
+            windows_native::configure_overlay_window(&window);
+            let renderer = DesktopRenderer::layered(&window, self.load_skin())?;
+            return Ok((window, renderer));
+        }
         let window = create_window()?;
         let gpu = create_gpu_renderer(&window, || self.load_skin());
         #[cfg(target_os = "macos")]
@@ -106,6 +126,13 @@ impl WinMacApp {
         match gpu {
             Ok(renderer) => Ok((window, DesktopRenderer::Gpu(Box::new(renderer)))),
             Err(err) => {
+                if self.config.display.renderer == RendererMode::Gpu {
+                    return Err(tr_format!(
+                        "GPU 透明叠加渲染不可用：{err}（改用 --software 或配置 [display] renderer = \"software\"）",
+                        "GPU による透明オーバーレイ描画を利用できません：{err}（--software または [display] renderer = \"software\" を指定してください）",
+                        "GPU transparent overlay unavailable: {err} (use --software or [display] renderer = \"software\")"
+                    ));
+                }
                 // A Vulkan/GL probe can leave a child surface on the HWND.
                 // A layered bitmap needs its own clean window for per-pixel color.
                 warn!(%err, "{}", tr!(
@@ -114,6 +141,9 @@ impl WinMacApp {
                     "Using a Windows layered bitmap for transparency"
                 ));
                 let fresh = create_window()?;
+                // UpdateLayeredWindow requires WS_EX_LAYERED before the first
+                // present, while winit applies it only after set_visible(true).
+                windows_native::configure_overlay_window(&fresh);
                 let renderer = DesktopRenderer::layered(&fresh, self.load_skin())?;
                 Ok((fresh, renderer))
             }
@@ -135,7 +165,7 @@ impl WinMacApp {
         }
         if let Some(tray) = self.tray.as_mut() {
             tray.set_visible(self.world.show_cat);
-            tray.set_active_coat(self.world.coat);
+            tray.set_active_coat(self.world.coat, &self.config);
             tray.set_active_dot_mode(self.world.dot_mode);
             tray.set_active_language(self.config.display.language, self.world.params.cat_scale);
             tray.sync_skin(&self.config);

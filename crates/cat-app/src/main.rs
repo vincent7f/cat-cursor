@@ -14,7 +14,7 @@ use cat_core::i18n::{Language, current_locale};
 use cat_core::tr;
 use tracing_subscriber::EnvFilter;
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, RendererMode};
 
 #[cfg(windows)]
 fn attach_console(debug: bool) {
@@ -33,6 +33,8 @@ fn main() {
     let mut config_arg = None;
     let mut help = false;
     let mut debug = false;
+    let mut force_gpu = false;
+    let mut force_software = false;
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -43,6 +45,8 @@ fn main() {
             }
             Some("-h" | "--help") => help = true,
             Some("--debug") => debug = true,
+            Some("--gpu") => force_gpu = true,
+            Some("--software") => force_software = true,
             Some("--check-update") => {
                 #[cfg(windows)]
                 attach_console(false);
@@ -96,7 +100,17 @@ fn main() {
         tracing_subscriber::fmt().with_env_filter(filter).init();
     }
 
-    let (config, resolved_path) = AppConfig::load(config_arg.as_deref());
+    if force_gpu && force_software {
+        eprintln!("CC: --gpu and --software are mutually exclusive");
+        std::process::exit(2);
+    }
+
+    let (mut config, resolved_path) = AppConfig::load(config_arg.as_deref());
+    if force_gpu {
+        config.display.renderer = RendererMode::Gpu;
+    } else if force_software {
+        config.display.renderer = RendererMode::Software;
+    }
     if help {
         print_help();
         return;
@@ -136,11 +150,23 @@ fn print_help() {
         "トラブルシューティング用の詳細ログを表示（Windows ではコンソールを使用）",
         "Troubleshooting mode with detailed logs in the console",
     );
+    let gpu = locale.text(
+        "强制 GPU 透明叠加渲染（不可用时报错退出）",
+        "GPU による透明オーバーレイ描画を強制します（利用不可時は終了）",
+        "Force GPU transparent overlay rendering (fail if unavailable)",
+    );
+    let software = locale.text(
+        "强制无 GPU 分层位图渲染（兼容无 GPU/旧驱动）",
+        "GPU なしのレイヤードビットマップ描画を強制します（GPU/ドライバ非対応向け）",
+        "Force GPU-free layered bitmap rendering (for missing GPU or drivers)",
+    );
     println!(
-        "Custom Cursor (CC) — {description}\n\n{usage}\n  cat-cursor [--config <config.toml>] [--debug] [--help]"
+        "Custom Cursor (CC) — {description}\n\n{usage}\n  cat-cursor [--config <config.toml>] [--gpu | --software] [--debug] [--help]"
     );
     println!("\n  -c, --config <config.toml>  {config}\n  -h, --help                  {help}");
     println!("  --debug                     {debug}");
+    println!("  --gpu                       {gpu}");
+    println!("  --software                  {software}");
     println!("  --list-skins | --validate-skin <folder|id> | --install-skin <folder|file.ccskin>");
     println!("  --share-skin <folder|id> | --publish-skin <folder|id>");
     println!(

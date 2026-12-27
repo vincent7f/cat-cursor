@@ -1,0 +1,277 @@
+{
+  "sheet_width": 1024,
+  "sheet_height": 2944,
+  "frame_width": 128,
+  "frame_height": 128,
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 8,
+      "fps": 2.5,
+      "looping": true
+    },
+    "move_e": {
+      "row": 1,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "move_w": {
+      "row": 2,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "move_n": {
+      "row": 3,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "move_s": {
+      "row": 4,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "move_ne": {
+      "row": 5,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "move_nw": {
+      "row": 6,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "move_se": {
+      "row": 7,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "move_sw": {
+      "row": 8,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "rest": {
+      "row": 9,
+      "frames": 8,
+      "fps": 2.0,
+      "looping": true
+    },
+    "click_left": {
+      "row": 10,
+      "frames": 8,
+      "fps": 24.0,
+      "looping": false
+    },
+    "click_right": {
+      "row": 11,
+      "frames": 8,
+      "fps": 24.0,
+      "looping": false
+    },
+    "click_middle": {
+      "row": 12,
+      "frames": 8,
+      "fps": 20.0,
+      "looping": false
+    },
+    "scroll_up": {
+      "row": 13,
+      "frames": 8,
+      "fps": 14.0,
+      "looping": true
+    },
+    "scroll_down": {
+      "row": 14,
+      "frames": 8,
+      "fps": 14.0,
+      "looping": true
+    },
+    "shake": {
+      "row": 15,
+      "frames": 8,
+      "fps": 16.0,
+      "looping": true
+    },
+    "probe": {
+      "row": 16,
+      "frames": 8,
+      "fps": 25.0,
+      "looping": false
+    },
+    "backstep": {
+      "row": 17,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "stretch": {
+      "row": 18,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "grin": {
+      "row": 19,
+      "frames": 8,
+      "fps": 12.0,
+      "looping": false
+    },
+    "meow": {
+      "row": 20,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": false
+    },
+    "loading": {
+      "row": 21,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    },
+    "dance": {
+      "row": 22,
+      "frames": 8,
+      "fps": 10.0,
+      "looping": true
+    }
+  },
+  "behavior": {
+    "personality": {
+      "curiosity": 0.82,
+      "stamina": 0.56,
+      "pace": 1.05,
+      "watch_secs": 0.2
+    },
+    "initial_mood": "坏笑",
+    "hover_after": 1.6,
+    "turn_radius": 80,
+    "sleep_timing": {
+      "rest": 2.8,
+      "wake": 1.8
+    },
+    "moods": {
+      "盯上": {
+        "curiosity": 0.92,
+        "pace": 1.15
+      },
+      "得意": {
+        "curiosity": 0.95,
+        "pace": 1.28
+      },
+      "犯困": {
+        "curiosity": 0.16,
+        "pace": 0.72
+      }
+    },
+    "rules": [
+      {
+        "on": "click_left",
+        "set_mood": "盯上"
+      },
+      {
+        "on": "double_click",
+        "when": {
+          "mood": "盯上"
+        },
+        "cooldown": 3,
+        "set_mood": "得意",
+        "play": [
+          {
+            "clip": "grin",
+            "seconds": 0.66
+          },
+          {
+            "clip": "click_middle",
+            "seconds": 0.4
+          }
+        ]
+      },
+      {
+        "on": "click_right",
+        "set_mood": "得意",
+        "play": [
+          {
+            "clip": "idle",
+            "seconds": 0.24
+          },
+          {
+            "clip": "grin",
+            "seconds": 0.66
+          }
+        ]
+      },
+      {
+        "on": "click_middle",
+        "when": {
+          "mood": "得意",
+          "min_energy": 0.3
+        },
+        "chance": 0.45,
+        "cooldown": 4,
+        "play": [
+          {
+            "clip": "click_middle",
+            "seconds": 0.4
+          },
+          {
+            "clip": "dance",
+            "seconds": 0.8
+          }
+        ]
+      },
+      {
+        "on": "circle",
+        "cooldown": 5,
+        "set_mood": "得意",
+        "play": [
+          {
+            "clip": "dance",
+            "seconds": 0.8
+          },
+          {
+            "clip": "grin",
+            "seconds": 0.66
+          }
+        ]
+      },
+      {
+        "on": "hover",
+        "set_mood": "坏笑"
+      },
+      {
+        "on": "sleep",
+        "set_mood": "犯困"
+      },
+      {
+        "on": "wake",
+        "set_mood": "坏笑"
+      },
+      {
+        "on": "meow",
+        "play": [
+          {
+            "clip": "meow",
+            "seconds": 0.8
+          }
+        ]
+      },
+      {
+        "on": "loading",
+        "play": [
+          {
+            "clip": "loading",
+            "seconds": 0.8
+          }
+        ]
+      }
+    ]
+  }
+}

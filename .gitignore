@@ -1,5 +1,11 @@
 /target
 /dist
+/dist*.zip
+/dist-*/
+/output/
+.workbuddy/
+/exports/
+*.miora
 config.toml
 !/examples/galleon/config.toml
 !/examples/galleon-cel/config.toml

@@ -12,6 +12,7 @@ path = "src/main.rs"
 cat-core.workspace = true
 cat-render.workspace = true
 crossbeam-channel.workspace = true
+image.workspace = true
 raw-window-handle.workspace = true
 serde.workspace = true
 serde_json.workspace = true

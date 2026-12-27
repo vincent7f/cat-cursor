@@ -248,20 +248,37 @@ impl Manager {
         let current = config.current.as_ref();
         let menu = self.installed.clone();
         menu.set_text(skin_title(config, l));
-        // A manifest opened directly need not be in the installed library.
-        // Show it as the current selection without assigning another skin's ID.
-        if let Some(s) = current.filter(|s| !installed.values().any(|local| local.dir == s.dir)) {
-            let _ = menu.append(&CheckMenuItem::new(&s.meta.name, false, true, None));
-        }
+        // [skin].manifest 指向的皮肤不一定安装在皮肤库里。即使当前选了
+        // 其它桌宠，也把它作为可点击条目列出，保证随时能切回来。
+        let configured = config
+            .current
+            .as_ref()
+            .or(config.configured.as_ref())
+            .filter(|s| !installed.values().any(|local| local.dir == s.dir));
         // Names are author supplied. Keep the usual list short and only
         // qualify ambiguous names, including collisions with built-in coats.
         let mut names = BTreeMap::new();
         for name in installed
             .values()
             .map(|s| s.meta.name.as_str())
+            .chain(configured.map(|s| s.meta.name.as_str()))
             .chain(items.coats.iter().map(|(coat, _)| coat.localized_name(l)))
         {
             *names.entry(name).or_insert(0usize) += 1;
+        }
+        if let Some(s) = configured {
+            let name = &s.meta.name;
+            let title = if names[name.as_str()] > 1 {
+                format!("{name} · {}", s.meta.id)
+            } else {
+                name.clone()
+            };
+            let checked = current.is_some_and(|c| c.dir == s.dir);
+            let item = CheckMenuItem::new(title, true, checked, None);
+            // 清空 active 让重载后重新采用 manifest 中的皮肤。
+            self.actions
+                .push((item.id().clone(), Action::Local(String::new())));
+            let _ = menu.append(&item);
         }
         for (id, s) in installed {
             let checked = current.is_some_and(|c| c.dir == s.dir);
@@ -276,7 +293,7 @@ impl Manager {
                 .push((item.id().clone(), Action::Local(id.clone())));
             let _ = menu.append(&item);
         }
-        if !installed.is_empty() || current.is_some() {
+        if !installed.is_empty() || current.is_some() || configured.is_some() {
             let _ = menu.append(&PredefinedMenuItem::separator());
         }
         let builtin = current.is_none() && config.skin.sprite_png.trim().is_empty();
@@ -331,7 +348,9 @@ impl Manager {
             );
         }
         let _ = menu.append(&files);
-        if !config.skin.active.is_empty() {
+        // 配置里有可解析的 manifest 时，上面已经用皮肤名列出了切回入口；
+        // 只有拿不到名字（manifest 为空或损坏）时才退回通用恢复项。
+        if !config.skin.active.is_empty() && configured.is_none() {
             self.add(
                 &menu,
                 l.text(
@@ -798,6 +817,49 @@ mod tests {
         let other = common_previews(&previews[..1], &items).next().unwrap();
         assert_eq!(other.id(), items.loading.id());
         assert_eq!(common_previews(&previews, &items).count(), 0);
+    }
+
+    #[test]
+    fn configured_manifest_skin_stays_clickable_after_switching_pets() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = dir.path().join("config.toml");
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/shiny-emoding/skin.json");
+        fs::write(
+            &config_path,
+            format!("[skin]\nmanifest = '{}'\n", manifest.display()),
+        )
+        .unwrap();
+        let mut active = Some(config_path.clone());
+        AppConfig::select(&mut active, "builtin:black").unwrap();
+        let (config, _) = AppConfig::load(Some(&config_path));
+        assert!(config.current.is_none());
+
+        let items = TrayItems::new(CatCoat::Black, DotMode::Off);
+        let mut manager = Manager::new();
+        manager.refresh(&config, &items);
+        let item = manager
+            .installed
+            .items()
+            .iter()
+            .filter_map(|row| row.as_check_menuitem())
+            .find(|item| item.text() == "异色恶魔叮（洛克王国：世界）")
+            .expect("configured manifest skin should be listed")
+            .clone();
+        assert!(item.is_enabled(), "entry must be clickable");
+        assert!(!item.is_checked());
+
+        let mut world = CatWorld::new(config.to_physics_params());
+        let mut path = Some(config_path.clone());
+        let command = manager
+            .handle(item.id(), &config, &mut path, &mut world)
+            .unwrap();
+        assert!(matches!(command, Some(TrayCommand::ReloadConfig)));
+        let (restored, _) = AppConfig::load(Some(&config_path));
+        assert_eq!(
+            restored.current.as_ref().map(|s| s.meta.id.as_str()),
+            Some("shiny-emoding")
+        );
     }
 
     #[test]

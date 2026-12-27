@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "shiny-emoding",
+  "name": "异色恶魔叮（洛克王国：世界）",
+  "version": "1.0.0",
+  "mode": "sprite",
+  "movement": { "slow": 95, "brisk": 185, "run": 620, "reverse": 70 },
+  "scale": 1.0,
+  "anchor": [0, 0],
+  "dot": {
+    "mode": "smart",
+    "radius": 3.5,
+    "stroke_width": 1.0,
+    "fill_rgba": [0.95, 0.62, 0.74, 1.0],
+    "stroke_rgba": [0.33, 0.23, 0.28, 1.0]
+  },
+  "previews": [
+    { "name": "坏笑", "clip": "grin", "seconds": 0.66 },
+    { "name": "飞扑双击", "event": "double_click" },
+    { "name": "恶作剧气泡", "clip": "meow", "seconds": 0.8 },
+    { "name": "得意跳舞", "clip": "dance", "seconds": 0.8 }
+  ]
+}

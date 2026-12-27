@@ -23,6 +23,20 @@ pub struct AppConfig {
     pub skin_scales: std::collections::BTreeMap<String, f32>,
     #[serde(skip)]
     pub current: Option<Skin>,
+    /// [skin].manifest 解析出的皮肤。即使 active 指向别的桌宠也保留，
+    /// 托盘皮肤列表因此始终能把用户切回配置里的皮肤。
+    #[serde(skip)]
+    pub configured: Option<Skin>,
+}
+
+/// Windows 叠加渲染模式：自动探测、强制 GPU、强制无 GPU 分层位图。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RendererMode {
+    #[default]
+    Auto,
+    Gpu,
+    Software,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,6 +50,8 @@ pub struct DisplayConfig {
     pub show_dot: Option<bool>,
     #[serde(default = "default_fps")]
     pub fps_limit: u32,
+    #[serde(default)]
+    pub renderer: RendererMode,
 }
 
 impl Default for DisplayConfig {
@@ -45,6 +61,7 @@ impl Default for DisplayConfig {
             show_cat: true,
             show_dot: None,
             fps_limit: 60,
+            renderer: RendererMode::Auto,
         }
     }
 }
@@ -169,16 +186,22 @@ impl AppConfig {
     }
 
     pub fn resolve_default_path() -> Option<PathBuf> {
-        let local = PathBuf::from("config.toml");
-        if local.is_file() {
-            return Some(local);
-        }
-        Self::user_config_path().filter(|p| p.is_file())
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf));
+        find_default_config(
+            exe_dir.as_deref(),
+            Path::new("config.toml"),
+            Self::user_config_path(),
+        )
     }
 
     pub fn load(explicit_path: Option<&Path>) -> (Self, Option<PathBuf>) {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf));
         let path = explicit_path
-            .map(Path::to_path_buf)
+            .map(|p| resolve_explicit_config(p, exe_dir.as_deref()))
             .or_else(Self::resolve_default_path);
         let Some(cfg_path) = path else {
             let locale = Language::Auto.resolve();
@@ -231,32 +254,53 @@ impl AppConfig {
         }
     }
 
-    fn resolve_skin(&mut self, base: Option<&Path>) -> skins::Result<()> {
-        let key = self.skin.active.as_str();
-        let skin = if let Some(id) = key.strip_prefix("builtin:") {
-            self.skin.preset = id.into();
-            self.skin.sprite_png.clear();
-            return Ok(());
-        } else if !key.is_empty() {
-            self.skin.sprite_png.clear();
-            skins::list(&skins::home()?)
-                .remove(key)
-                .ok_or_else(|| format!("Skin not installed: {key}"))?
-        } else if !self.skin.manifest.is_empty() {
-            let path = resolve_relative(&self.skin.manifest, base);
-            if path.file_name().is_none_or(|n| n != "skin.json") {
-                return Err("Expected skin.json".into());
-            }
-            Skin::read(path.parent().ok_or("No skin directory")?)?
-        } else {
-            return Ok(());
-        };
+    fn read_manifest(manifest: &str, base: Option<&Path>) -> skins::Result<Skin> {
+        let path = resolve_relative(manifest, base);
+        if path.file_name().is_none_or(|n| n != "skin.json") {
+            return Err("Expected skin.json".into());
+        }
+        Skin::read(path.parent().ok_or("No skin directory")?)
+    }
+
+    fn apply_skin(&mut self, skin: Skin) {
         let m = &skin.meta;
         [self.cat.offset_x, self.cat.offset_y] = m.anchor;
         self.cat.scale = normalized_scale(self.skin_scales.get(&m.id).copied().unwrap_or(m.scale));
         self.dot = m.dot.clone();
         self.display.show_dot = None;
         self.current = Some(skin);
+    }
+
+    fn resolve_skin(&mut self, base: Option<&Path>) -> skins::Result<()> {
+        self.current = None;
+        self.configured = None;
+        // 先解析 manifest，再处理 active。这样即便 active 指向内置毛色或
+        // 已安装皮肤，配置里的异色恶魔叮也不会从托盘列表里消失。
+        let manifest = (!self.skin.manifest.trim().is_empty())
+            .then(|| Self::read_manifest(&self.skin.manifest, base));
+        let key = self.skin.active.as_str();
+        if let Some(id) = key.strip_prefix("builtin:") {
+            self.skin.preset = id.into();
+            self.skin.sprite_png.clear();
+            self.configured = manifest.and_then(std::result::Result::ok);
+            return Ok(());
+        }
+        let skin = if !key.is_empty() {
+            self.skin.sprite_png.clear();
+            let selected = skins::list(&skins::home()?)
+                .remove(key)
+                .ok_or_else(|| format!("Skin not installed: {key}"));
+            self.configured = manifest.and_then(std::result::Result::ok);
+            selected?
+        } else if !self.skin.manifest.trim().is_empty() {
+            manifest.expect("manifest is configured")?
+        } else {
+            return Ok(());
+        };
+        if self.skin.active.is_empty() {
+            self.configured = Some(skin.clone());
+        }
+        self.apply_skin(skin);
         Ok(())
     }
 
@@ -476,6 +520,32 @@ fn save_setting(path: &Path, section: &str, key: &str, literal: &str) -> io::Res
         temp.persist_noclobber(&path)?;
     }
     Ok(())
+}
+
+/// 按「可执行文件同目录 → 当前工作目录 → 用户配置目录」定位 config.toml。
+/// 双击、快捷方式、运行对话框、计划任务等启动方式的 CWD 可能不同，
+/// 优先按 exe 目录定位可以让便携安装目录始终加载自己的配置。
+fn find_default_config(
+    exe_dir: Option<&Path>,
+    cwd_config: &Path,
+    user_config: Option<PathBuf>,
+) -> Option<PathBuf> {
+    exe_dir
+        .map(|dir| dir.join("config.toml"))
+        .filter(|p| p.is_file())
+        .or_else(|| cwd_config.is_file().then(|| cwd_config.to_path_buf()))
+        .or_else(|| user_config.filter(|p| p.is_file()))
+}
+
+/// 显式 --config 传相对路径时，先按 CWD 解析；找不到再按 exe 目录解析。
+fn resolve_explicit_config(raw: &Path, exe_dir: Option<&Path>) -> PathBuf {
+    if raw.is_absolute() || raw.is_file() {
+        return raw.to_path_buf();
+    }
+    exe_dir
+        .map(|dir| dir.join(raw))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| raw.to_path_buf())
 }
 
 fn resolve_relative(raw: &str, base_dir: Option<&Path>) -> PathBuf {
@@ -994,6 +1064,127 @@ mod tests {
         let user = user.join(".config");
         let path = user.join("cat-cursor/config.toml");
         assert_eq!(AppConfig::load(Some(&path)).0.cat.scale, 0.75);
+    }
+
+    #[test]
+    fn default_config_prefers_executable_directory_over_cwd() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe_dir = dir.path().join("app");
+        let cwd_dir = dir.path().join("work");
+        let user_dir = dir.path().join("user");
+        fs::create_dir_all(&exe_dir).unwrap();
+        fs::create_dir_all(&cwd_dir).unwrap();
+        fs::create_dir_all(&user_dir).unwrap();
+
+        let exe_cfg = exe_dir.join("config.toml");
+        let cwd_cfg = cwd_dir.join("config.toml");
+        let user_cfg = user_dir.join("config.toml");
+        assert_eq!(
+            find_default_config(
+                Some(&exe_dir),
+                &cwd_cfg,
+                Some(user_cfg.clone()),
+            ),
+            None
+        );
+
+        fs::write(&user_cfg, "[cat]\nscale = 0.5\n").unwrap();
+        assert_eq!(
+            find_default_config(
+                Some(&exe_dir),
+                &cwd_cfg,
+                Some(user_cfg.clone()),
+            ),
+            Some(user_cfg.clone())
+        );
+
+        fs::write(&cwd_cfg, "[cat]\nscale = 0.75\n").unwrap();
+        assert_eq!(
+            find_default_config(
+                Some(&exe_dir),
+                &cwd_cfg,
+                Some(user_cfg.clone()),
+            ),
+            Some(cwd_cfg.clone())
+        );
+
+        fs::write(&exe_cfg, "[skin]\nmanifest = 'shiny-emoding/skin.json'\n").unwrap();
+        assert_eq!(
+            find_default_config(
+                Some(&exe_dir),
+                &cwd_cfg,
+                Some(user_cfg),
+            ),
+            Some(exe_cfg)
+        );
+    }
+
+    #[test]
+    fn relative_explicit_config_falls_back_to_executable_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe_dir = dir.path().join("app");
+        fs::create_dir_all(&exe_dir).unwrap();
+        let beside_exe = exe_dir.join("portable.toml");
+        fs::write(&beside_exe, "[cat]\nscale = 1.0\n").unwrap();
+
+        // CWD 下不存在该文件时，按 exe 目录解析
+        assert_eq!(
+            resolve_explicit_config(Path::new("portable.toml"), Some(&exe_dir)),
+            beside_exe
+        );
+        // 绝对路径原样保留
+        assert_eq!(
+            resolve_explicit_config(&beside_exe, Some(&exe_dir)),
+            beside_exe
+        );
+    }
+
+    #[test]
+    fn configured_manifest_skin_survives_switching_to_another_pet() {
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/shiny-emoding")
+            .join("skin.json");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(
+            &path,
+            format!("[skin]\nmanifest = '{}'\n", examples.display()),
+        )
+        .unwrap();
+
+        let (config, _) = AppConfig::load(Some(&path));
+        assert_eq!(
+            config.current.as_ref().map(|s| s.meta.id.as_str()),
+            Some("shiny-emoding")
+        );
+        assert_eq!(
+            config.configured.as_ref().map(|s| s.meta.id.as_str()),
+            Some("shiny-emoding")
+        );
+
+        // 切到内置毛色后，manifest 皮肤仍保留在 configured 中供托盘切回。
+        let mut active = Some(path.clone());
+        AppConfig::select(&mut active, "builtin:black").unwrap();
+        let (switched, _) = AppConfig::load(Some(&path));
+        assert!(switched.current.is_none());
+        assert_eq!(switched.resolved_coat(), CatCoat::Black);
+        assert_eq!(
+            switched.configured.as_ref().map(|s| s.meta.id.as_str()),
+            Some("shiny-emoding")
+        );
+
+        // 清空 active 即回到 manifest 皮肤。
+        AppConfig::select(&mut active, "").unwrap();
+        let (restored, _) = AppConfig::load(Some(&path));
+        assert_eq!(
+            restored.current.as_ref().map(|s| s.meta.id.as_str()),
+            Some("shiny-emoding")
+        );
+        let mut world = CatWorld::new(restored.to_physics_params());
+        assert!(matches!(
+            restored.load_skin(&mut world, Some(&path)),
+            SkinSource::ExternalSprite(_)
+        ));
     }
 
     #[test]

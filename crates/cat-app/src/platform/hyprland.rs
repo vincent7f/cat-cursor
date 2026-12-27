@@ -801,7 +801,7 @@ pub fn run(mut config: AppConfig, mut config_path: Option<PathBuf>) -> Result<()
                     dot_style = config.to_dot_style();
                     renderer.reload_skin(config.load_skin(&mut world, config_path.as_deref()));
                     tray.set_visible(world.show_cat);
-                    tray.set_active_coat(world.coat);
+                    tray.set_active_coat(world.coat, &config);
                     tray.set_active_dot_mode(world.dot_mode);
                     tray.set_active_language(config.display.language, world.params.cat_scale);
                     tray.sync_skin(&config);

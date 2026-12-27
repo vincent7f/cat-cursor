@@ -12,6 +12,8 @@ CC 在桌面上方绘制角色，保留系统光标。点击、拖动和滚动�
 
 [官网](https://cc.neko-tail.wang/)演示的是[三渲二土龙「ガレヲン」](examples/galleon-cel/)。在源码目录用 `cat-cursor --config examples/galleon-cel/config.toml` 试试这款皮肤。她会慢慢追着光标走，用爪子拨动浮岛，睡前再把岛拢到胸前。
 
+另外附带[异色恶魔叮](examples/shiny-emoding/)（参考《洛克王国：世界》异色形态）：粉白渐变身体、蓝紫内耳与箭头尾，拥有坏笑、双击飞扑、恶作剧气泡等动作，启用该皮肤时系统托盘图标也会同步切换。运行 `cat-cursor --config examples/shiny-emoding/config.toml` 试用，或用 `cat-cursor --install-skin exports/shiny-emoding-1.0.0.ccskin` 安装。
+
 ## 安装和启动
 
 从 [Git 发布页](https://git.neko-tail.wang/aria/cat-cursor/releases) 或 [GitHub Releases](https://github.com/enorsona/cat-cursor/releases) 下载对应平台的压缩包。解压到想长期使用的文件夹，在该目录运行程序。
@@ -97,6 +99,18 @@ cargo test --workspace --locked
 cargo build --release --locked
 ./target/release/cat-cursor
 ```
+
+每次发布用一条命令构建便携版并把全部运行文件（可执行文件、配置、启动脚本、异色恶魔叮皮肤资源）打成 `output/` 下单个带时间戳的 `dist-YYYYMMDD-HHMMSS.zip`：
+
+```sh
+python scripts/release.py
+```
+
+Windows 便携包提供两种渲染模式（默认自动探测，也可在 `config.toml` 的 `[display]` 下设 `renderer = "auto" | "gpu" | "software"`）：
+
+- `run-gpu.bat` / `cat-cursor.exe --gpu`：GPU 透明叠加渲染；GPU 或驱动不支持时直接报错退出。
+- `run-software.bat` / `cat-cursor.exe --software`：完全不初始化 GPU，改用 Windows 分层位图 + 软件光栅化，适合无独立显卡、远程桌面、虚拟机或显卡驱动较旧的机器。
+- `cat-cursor.exe --software --debug`：软件模式下显示控制台日志排错。
 
 [cat-core](crates/cat-core) 负责追逐和行为，[cat-render](crates/cat-render) 绘制角色，[cat-app](crates/cat-app) 接入系统和工坊。服务端的部署和测试见[工坊说明](workshop/README.md)。
 

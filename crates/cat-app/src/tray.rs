@@ -9,6 +9,11 @@ use tray_icon::{
     menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu},
 };
 
+/// 启用「异色恶魔叮」皮肤时使用的专属 32×32 托盘图标
+const SHINY_EMODING_SKIN_ID: &str = "shiny-emoding";
+const SHINY_EMODING_TRAY_ICON: &[u8] =
+    include_bytes!("../../../assets/shiny-emoding-icon.png");
+
 /// 来自系统托盘菜单的控制指令
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TrayCommand {
@@ -200,7 +205,7 @@ impl TrayController {
         let mut controller = Self::new(initial_coat, initial_dot_mode, initial_scale, config);
         let menu = controller.build_menu();
         let locale = current_locale();
-        controller.tray = match build_cat_tray_icon(initial_coat).and_then(|icon| {
+        controller.tray = match active_tray_icon(initial_coat, config).and_then(|icon| {
             TrayIconBuilder::new()
                 .with_menu(Box::new(menu))
                 .with_tooltip(tooltip(locale))
@@ -293,14 +298,14 @@ impl TrayController {
         config.skin.active = format!("builtin:{}", active.id());
         config.skin.preset = active.id().to_owned();
         config.skin.sprite_png.clear();
-        self.set_active_coat(active);
+        self.set_active_coat(active, config);
         self.sync_skin(config);
     }
 
-    pub fn set_active_coat(&self, active: CatCoat) {
+    pub fn set_active_coat(&self, active: CatCoat, config: &AppConfig) {
         check_active(&self.items.coats, active);
         if let Some(tray) = &self.tray
-            && let Ok(icon) = build_cat_tray_icon(active)
+            && let Ok(icon) = active_tray_icon(active, config)
         {
             let _ = tray.set_icon(Some(icon));
         }
@@ -370,6 +375,22 @@ fn build_cat_tray_icon(coat: CatCoat) -> Result<Icon, String> {
             "Could not create tray icon ({e})",
         )
     })
+}
+
+/// 异色恶魔叮皮肤激活时切换为对应的专属图标，其余皮肤沿用毛色图标。
+fn active_tray_icon(coat: CatCoat, config: &AppConfig) -> Result<Icon, String> {
+    if config
+        .current
+        .as_ref()
+        .is_some_and(|skin| skin.meta.id == SHINY_EMODING_SKIN_ID)
+    {
+        let icon = image::load_from_memory(SHINY_EMODING_TRAY_ICON)
+            .map_err(|e| e.to_string())?
+            .into_rgba8();
+        return Icon::from_rgba(icon.as_raw().to_vec(), icon.width(), icon.height())
+            .map_err(|e| e.to_string());
+    }
+    build_cat_tray_icon(coat)
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -661,6 +682,26 @@ mod tests {
             assert_eq!(icon.dimensions(), (32, 32));
             assert_eq!(icon.as_raw(), &cat);
         }
+    }
+
+    #[test]
+    fn shiny_emoding_uses_its_own_tray_icon() {
+        let default = AppConfig::default();
+        assert!(active_tray_icon(CatCoat::MaineCoon, &default).is_ok());
+        let skin = crate::skins::Skin::read(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shiny-emoding"),
+        )
+        .unwrap();
+        assert_eq!(skin.meta.id, SHINY_EMODING_SKIN_ID);
+        skin.design().unwrap();
+        let mut config = AppConfig::default();
+        config.current = Some(skin);
+        let icon = image::load_from_memory(SHINY_EMODING_TRAY_ICON)
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(icon.dimensions(), (32, 32));
+        assert_ne!(icon.as_raw().as_slice(), tray_pixels(CatCoat::MaineCoon));
+        assert!(active_tray_icon(CatCoat::MaineCoon, &config).is_ok());
     }
 
     #[test]
